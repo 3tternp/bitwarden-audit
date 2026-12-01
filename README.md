@@ -4,7 +4,7 @@
 
 # 🛡️ bitwarden-audit
 
-**Read-only configuration & security health check for self-hosted Bitwarden (Docker) on Ubuntu**
+**Read-only configuration & security health check for self-hosted Bitwarden (Docker) on Ubuntu, with HTML reporting**
 
 ![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)
 ![Shell](https://img.shields.io/badge/shell-bash-4EAA25?style=flat-square&logo=gnubash&logoColor=white)
@@ -18,13 +18,46 @@
 
 ## 📖 Overview
 
-`bw-audit.sh` is a single-file Bash script that inspects a self-hosted, Docker-based Bitwarden deployment and reports misconfigurations, expiring certificates, unhealthy containers, weak host settings and missing backups, with colour-coded `PASS` / `WARN` / `FAIL` output.
+`bw-audit.sh` is a single-file Bash script that inspects a self-hosted, Docker-based Bitwarden deployment and reports misconfigurations, expiring certificates, unhealthy containers, weak host settings and missing backups, with colour-coded severity output and an optional HTML report.
 
 - 🐳 **Docker-aware**: audits the containers themselves (config, mounts, ports, privileges, health) via the Docker CLI
+- 📊 **HTML report**: severity (critical/high/medium/low), description, evidence and copy-paste remediation commands for every finding
 - 🔒 **Read-only**: nothing is changed on the server
 - 🙈 **Secrets masked**: passwords, keys and tokens are never printed
 - ⚡ **Zero dependencies**: only standard Ubuntu tools (`docker`, `openssl`, `curl`, `ss`)
 - 📄 **Report friendly**: pipe to a file, or use the exit code in cron/CI/SIEM jobs
+
+## 📊 HTML report
+
+```bash
+sudo ./bw-audit.sh --html report.html --title "Acme Vault Audit"
+```
+
+A self-contained, single-file report (no external assets, print-friendly, file mode `600`):
+
+<p align="center"><img src="assets/report-preview.png" width="820" alt="Report overview with severity cards and findings table"></p>
+
+Each finding has:
+
+| Section | Content |
+|---|---|
+| 🏷️ **Severity** | 🟣 Critical · 🔴 High · 🟡 Medium · 🔵 Low |
+| 📝 **Description** | Why it matters |
+| 🔎 **Evidence** | Where the finding is: the exact setting, value, mount, port or file path observed (secrets masked) |
+| 🛠️ **Remediation** | Fix commands with your real container names, paths and domain filled in, plus a copy button |
+
+<p align="center"><img src="assets/finding-preview.png" width="820" alt="Detailed finding cards with evidence and remediation"></p>
+
+The report also has an executive summary with an overall risk rating, a clickable findings table, severity filters, a list of passed checks, and collected configuration details.
+
+| Severity | Meaning | Examples |
+|---|---|---|
+| 🟣 **Critical** | Direct path to vault/host compromise | Docker socket mounted, DB port exposed, admin panel unauthenticated, empty DB password |
+| 🔴 **High** | Serious weakness or outage risk | Non-HTTPS URL, SSH root login, expired cert, no backups, secrets world-readable |
+| 🟡 **Medium** | Hardening gap | Open signups, plain-text admin token, no firewall, app port on all interfaces |
+| 🔵 **Low** | Best practice / housekeeping | Floating image tag, missing HSTS, no log rotation |
+
+> ⚠️ Review remediation commands before running them. Some restart services and cause brief downtime. Treat the report as sensitive: it describes your infrastructure.
 
 ## 🧭 Modes (auto-selected)
 
@@ -70,6 +103,8 @@ sudo ./bw-audit.sh [options] [INSTALL_DIR]
 
   INSTALL_DIR           Official install dir containing bwdata/
                         (auto-detected: /opt/bitwarden, /home/bitwarden, /srv/bitwarden, ~/bitwarden)
+  --html FILE           Write a self-contained HTML report
+  --title TEXT          Report title / client label
   -c, --container NAME  Audit this container (repeatable). Implies docker mode
   -d, --docker          Force docker mode (skip bwdata detection)
   -h, --help            Show help
@@ -79,6 +114,7 @@ sudo ./bw-audit.sh [options] [INSTALL_DIR]
 | Task | Command |
 |---|---|
 | 🔍 Auto-detect and audit | `sudo ./bw-audit.sh` |
+| 📊 HTML report | `sudo ./bw-audit.sh --html report.html` |
 | 📂 Custom install path | `sudo ./bw-audit.sh /srv/bitwarden` |
 | 🐳 Vaultwarden / custom compose | `sudo ./bw-audit.sh -c vaultwarden` |
 | 📝 Save a report | `sudo ./bw-audit.sh \| tee bw-audit-$(hostname)-$(date +%F).txt` |
@@ -94,26 +130,26 @@ sudo ./bw-audit.sh [options] [INSTALL_DIR]
 == Docker ==
   [PASS] bitwarden-api: Up 3 days (healthy)
   [PASS] bitwarden-nginx: Up 3 days (healthy)
-  [WARN] bitwarden-admin: Up 3 days (no healthcheck result)
+  [LOW ] bitwarden-admin restarted 2 time(s)
 
 == env/global.override.env ==
   [PASS] Installation ID set
-  [WARN] Open user registration is ENABLED (anyone with the URL can sign up)
+  [MED ] Open user registration is enabled
   [INFO] globalSettings__mail__smtp__password = ***set***
 
 == TLS certificate ==
-  [WARN] /opt/bitwarden/bwdata/ssl/vault.example.com/certificate.crt expires in 21 days
+  [LOW ] Certificate file expires in 21 days: .../vault.example.com/certificate.crt
 
-Summary: 24 pass, 3 warn, 0 fail
+Summary: 0 critical, 0 high, 1 medium, 2 low | 24 passed
 ```
 
 ## 🎯 Exit codes
 
 | Code | Meaning |
 |---|---|
-| `0` | ✅ No failures (warnings may exist) |
+| `0` | ✅ No critical or high findings (medium/low may exist) |
 | `1` | ❌ Docker missing or no Bitwarden/Vaultwarden container found |
-| `2` | 🚨 One or more `FAIL` results |
+| `2` | 🚨 One or more critical or high findings |
 
 ## 🧩 Requirements
 
